@@ -385,6 +385,16 @@ fn bad_arguments_never_reach_meridian() {
 }
 
 #[test]
+fn a_byte_order_mark_before_the_first_message_is_ignored() {
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}});
+    let marked = format!("\u{feff}{request}");
+    let mut session = Session::new();
+    session.write(marked.as_bytes());
+    assert_eq!(session.next()["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(session.error_code(&marked), -32700, "only at the start");
+}
+
+#[test]
 fn protocol_errors() {
     let mut session = Session::ready();
     assert_eq!(session.error_code("{not json"), -32700);

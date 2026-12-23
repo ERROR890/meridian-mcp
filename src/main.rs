@@ -205,10 +205,12 @@ fn main() -> ExitCode {
     cli::keep_own_pipes();
     let server = Arc::new(Server { cli: Cli::new(path), calls: Mutex::default() });
     let mut legacy = false;
-    for line in io::stdin().lock().split(b'\n') {
+    for (index, line) in io::stdin().lock().split(b'\n').enumerate() {
         let Ok(line) = line else { break };
+        // Some Windows clients, such as Windows PowerShell, put a byte order mark before the first message.
+        let line = line.strip_prefix(b"\xEF\xBB\xBF").filter(|_| index == 0).unwrap_or(&line);
         if !line.trim_ascii().is_empty() {
-            server.receive(&line, &mut legacy);
+            server.receive(line, &mut legacy);
         }
     }
     let end = Instant::now() + LAST_ANSWERS;
