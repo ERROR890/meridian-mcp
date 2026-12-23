@@ -1,0 +1,15 @@
+[package]
+name = "meridian-mcp"
+version = "0.1.0"
+edition = "2021"
+description = "MCP server that starts and reads Meridian benchmark flights through meridian-cli.exe"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+serde_json = "1"
+
+# Only for the tests: an imitation of meridian-cli. `cargo test` builds it, `cargo build` does not.
+[[example]]
+name = "fake-meridian-cli"
+path = "tests/fake/cli.rs"
