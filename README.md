@@ -10,7 +10,7 @@ A small MCP server that lets an AI assistant start and read benchmark runs of Me
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `run_flight` | `build` (slug or name), `console` (`series-s`, the default, or `series-x`) | Starts a flight and returns its `run_id`. This starts a game and takes 20 minutes or more. |
-| `run_kit` | `build`, `console` (as above) | Starts the whole Activity Kit for one console and returns its `run_id`. It ends with a results ZIP. This starts a game several times and can take hours. It replaces the ZIP of the last kit run of the same build and console. |
+| `run_kit` | `build`, `console` (`both`, the default, `series-s`, or `series-x`) | Starts the whole Activity Kit (Series S and Series X together by default, or one console) and returns its `run_id`. On Windows, `meridian-cli` prompts for admin rights (UAC) when started from a non-admin shell so frame capture and NVIDIA/RTSS/Process Lasso settings apply. Ends with a results ZIP. This starts a game several times and can take hours. |
 | `get_run_status` | `run_id` (optional; without it: the active run) | State, phase and progress, and the result of a run that ended. For a kit run that includes the name of the ZIP. |
 | `get_parity_report` | `run_id` | The check of the game's log for a finished flight or kit run. |
 

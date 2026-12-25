@@ -242,7 +242,7 @@ fn tools_are_described() {
         assert!(about.contains(part), "{part}");
     }
     let about = tools[1]["description"].as_str().unwrap();
-    for part in ["starts a game on this PC", "take hours", "results ZIP", "get_run_status", "run_id"] {
+    for part in ["starts a game on this PC", "take hours", "results ZIP", "get_run_status", "run_id", "both"] {
         assert!(about.contains(part), "{part}");
     }
     for tool in [&tools[0], &tools[1]] {
@@ -296,21 +296,23 @@ fn flight_always_says_that_an_assistant_asks() {
 #[test]
 fn a_kit_run_starts_like_a_flight() {
     let mut session = Session::ready();
-    let (is_error, started) = session.call("run_kit", json!({"build": "a", "console": "series-x"}));
-    assert_eq!((is_error, &started["run_id"], &started["console"]), (false, &json!("run-1"), &json!("series-x")));
+    let (is_error, started) = session.call("run_kit", json!({"build": "a"}));
+    assert_eq!((is_error, &started["run_id"], &started["console"]), (false, &json!("run-1"), &json!("both")));
     session.wait_for_alive(1);
     session.refused("run_kit", json!({"build": "mcp-off"}));
     assert_eq!(session.refused("run_kit", json!({"build": "a", "hours": 2})), "invalid_input");
-    let (_, answer) = session.call("run_kit", json!({"build": "old-meridian"}));
+    assert_eq!(session.refused("run_kit", json!({"build": "a", "console": "ps5"})), "invalid_input");
+    assert_eq!(session.refused("run_flight", json!({"build": "a", "console": "both"})), "invalid_input");
+    let (_, answer) = session.call("run_kit", json!({"build": "old-meridian", "console": "series-x"}));
     assert!(answer["error"]["hint"].as_str().unwrap().contains("too old"));
     let mut lines = session.command_lines();
     lines.sort();
     assert_eq!(
         lines,
         [
-            "kit run --mcp --build a --console series-x --json",
-            "kit run --mcp --build mcp-off --console series-s --json",
-            "kit run --mcp --build old-meridian --console series-s --json",
+            "kit run --mcp --build a --console both --json",
+            "kit run --mcp --build mcp-off --console both --json",
+            "kit run --mcp --build old-meridian --console series-x --json",
         ]
     );
     session.close();

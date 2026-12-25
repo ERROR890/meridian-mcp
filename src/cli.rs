@@ -41,12 +41,22 @@ pub fn keep_own_pipes() {
 pub fn tools() -> Value {
     let text = |about: &str| json!({"type": "string", "minLength": 1, "maxLength": MAX_CHARS, "description": about});
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
-    let start_input = json!({
+    let flight_input = json!({
         "type": "object",
         "properties": {
             "build": text("Slug or name of the build in Meridian. The error unknown_build lists the builds."),
             "console": {"type": "string", "enum": ["series-s", "series-x"], "default": "series-s",
-                "description": "The console whose settings the run uses."},
+                "description": "The console whose settings the flight uses."},
+        },
+        "required": ["build"],
+        "additionalProperties": false,
+    });
+    let kit_input = json!({
+        "type": "object",
+        "properties": {
+            "build": text("Slug or name of the build in Meridian. The error unknown_build lists the builds."),
+            "console": {"type": "string", "enum": ["both", "series-s", "series-x"], "default": "both",
+                "description": "Which console profiles to run. Default is both (Series S and Series X together, matching the app)."},
         },
         "required": ["build"],
         "additionalProperties": false,
@@ -62,19 +72,20 @@ pub fn tools() -> Value {
     takes 20 minutes or more, so call it only when the user wants a flight now. It leaves no results ZIP of the Activity \
     Kit: that is run_kit. It returns when the flight has started (the checks before that can take some minutes), with a \
     run_id. Then call get_run_status with that run_id, not more often than about once a minute. Error mcp_disabled: the user has to allow runs in Meridian first.",
-            "inputSchema": start_input,
+            "inputSchema": flight_input,
             "annotations": starts,
         },
         {
             "name": RUN_KIT,
             "title": "Start an Activity Kit run",
-            "description": "Starts the whole Activity Kit in Meridian for one build and one console. It ends with a results \
-    ZIP. This starts a game on this PC several times, loads the PC fully and can take hours, and nobody can use the PC \
-    meanwhile, so call it only when the user asks for a kit run or a results ZIP now. For a short check use run_flight. It \
-    closes benchmark games that are open, and replaces the ZIP of the last kit run of this build and console. It returns \
-    when the run has started, with a run_id. Then call get_run_status with that run_id every few minutes at most. Error \
-    mcp_disabled: the user has to allow runs in Meridian first.",
-            "inputSchema": start_input,
+            "description": "Starts the whole Activity Kit in Meridian for one build — both Series S and Series X together by default, \
+    or one console. On Windows it automatically elevates when started from a non-admin shell so frame times, NVIDIA, RTSS \
+    and Process Lasso settings apply. It ends with results ZIPs. This starts a game on this PC several times, loads the PC \
+    fully and can take hours, and nobody can use the PC meanwhile, so call it only when the user asks for a kit run or a \
+    results ZIP now. For a short check use run_flight. It closes benchmark games that are open, and replaces the ZIP of the \
+    last kit run of this build. It returns when the run has started, with a run_id. Then call get_run_status with that \
+    run_id every few minutes at most. Error mcp_disabled: the user has to allow runs in Meridian first.",
+            "inputSchema": kit_input,
             "annotations": starts,
         },
         {
@@ -144,12 +155,18 @@ fn command_line(tool: &str, arguments: &Value) -> Result<Vec<String>, String> {
     let mut line: Vec<String> = Vec::new();
     if starts {
         let build = text(arguments, "build")?.ok_or("build is missing.")?;
-        let console = text(arguments, "console")?.unwrap_or("series-s".into());
-        if !["series-s", "series-x"].contains(&console.as_str()) {
-            return Err("console must be series-s or series-x.".into());
+        let is_kit = tool == RUN_KIT;
+        let console = text(arguments, "console")?.unwrap_or_else(|| if is_kit { "both".into() } else { "series-s".into() });
+        let allowed: &[&str] = if is_kit { &["both", "series-s", "series-x"] } else { &["series-s", "series-x"] };
+        if !allowed.contains(&console.as_str()) {
+            return Err(if is_kit {
+                "console must be both, series-s or series-x.".into()
+            } else {
+                "console must be series-s or series-x.".into()
+            });
         }
         // Always --mcp: with it Meridian asks its setting whether an AI assistant may start runs.
-        let kind = if tool == RUN_KIT { "kit" } else { "flight" };
+        let kind = if is_kit { "kit" } else { "flight" };
         line.extend([kind, "run", "--mcp", "--build", &build, "--console", &console].map(String::from));
     } else {
         let run_id = text(arguments, "run_id")?;
