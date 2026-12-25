@@ -1,25 +1,26 @@
 # meridian-mcp
 
-A small MCP server that lets an AI assistant start and read benchmark flights of Meridian on your PC. It runs Meridian's own command line program, `meridian-cli.exe`, and passes on its answers.
+A small MCP server that lets an AI assistant start and read benchmark runs of Meridian on your PC: Freecam flights and Activity Kit runs. It runs Meridian's own command line program, `meridian-cli.exe`, and passes on its answers.
 
 - **Offline:** it opens no network connection, sends no telemetry and reads no Meridian files itself.
-- **Off by default:** Meridian refuses flights from this server until you turn on **Settings > Let AI assistants start flights** in Meridian. The server always tells Meridian that an assistant asks (`--mcp`) and has no option to skip that. Reading states and reports needs no setting.
+- **Off by default:** Meridian refuses runs from this server until you turn on **Settings > Let AI assistants start runs** in Meridian (0.3.0 calls it **Let AI assistants start flights**). One setting allows both kinds. The server always tells Meridian that an assistant asks (`--mcp`) and has no option to skip that. Reading states and reports needs no setting.
 
 ## Tools
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `run_flight` | `build` (slug or name), `console` (`series-s`, the default, or `series-x`) | Starts a flight and returns its `run_id`. This starts a game and takes 20 minutes or more. |
-| `get_run_status` | `run_id` (optional; without it: the active run) | State, phase and progress, and the result of a flight that ended. |
-| `get_parity_report` | `run_id` | The check of the game's log for a finished flight. |
+| `run_kit` | `build`, `console` (as above) | Starts the whole Activity Kit for one console and returns its `run_id`. It ends with a results ZIP. This starts a game several times and can take hours. It replaces the ZIP of the last kit run of the same build and console. |
+| `get_run_status` | `run_id` (optional; without it: the active run) | State, phase and progress, and the result of a run that ended. For a kit run that includes the name of the ZIP. |
+| `get_parity_report` | `run_id` | The check of the game's log for a finished flight or kit run. |
 
 The fields and error codes are those of `meridian-cli`: see "Command line" in the README of Meridian. The server adds these error codes: `cli_not_found`, `no_answer`, `bad_answer` and `timeout`.
 
-A flight goes on when the assistant or this server closes. To stop it, press **Abort** in Meridian. Some MCP clients end every program that was started from them. If such a client does not let the flight leave, the server says so on stderr: then keep the client open until the flight ends.
+A run goes on when the assistant or this server closes. To stop it, press **Abort** in Meridian. Some MCP clients end every program that was started from them. If such a client does not let the run leave, the server says so on stderr: then keep the client open until the run ends.
 
 ## Set up
 
-You need Windows 10 or 11 and a Meridian version whose `meridian-cli.exe` knows `--mcp`.
+You need Windows 10 or 11 and a Meridian version whose `meridian-cli.exe` knows `--mcp`. `run_kit` needs a Meridian version after 0.3.0.
 
 1. Put `meridian-mcp.exe` in the folder of `meridian-cli.exe`, or give the path with `--cli`. It must be an `.exe` file.
 2. Add the server to your MCP client. Most clients use this form:
@@ -36,7 +37,7 @@ You need Windows 10 or 11 and a Meridian version whose `meridian-cli.exe` knows 
 
 With the program in another folder, add `"args": ["--cli", "C:\\Path\\To\\Meridian\\meridian-cli.exe"]`.
 
-3. To allow flights, turn on **Settings > Let AI assistants start flights** in Meridian.
+3. To allow runs, turn on **Settings > Let AI assistants start runs** in Meridian.
 
 The server speaks the MCP versions `2026-07-28` (without a handshake), `2025-11-25` and `2025-06-18` (with `initialize`).
 

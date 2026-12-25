@@ -210,7 +210,7 @@ fn version_without_handshake_works() {
     assert_eq!(found["supportedVersions"], json!(["2026-07-28"]));
     assert_eq!(found["capabilities"], json!({"tools": {}}));
     let listed = session.ask("tools/list", json!({"_meta": meta("2026-07-28")}))["result"].clone();
-    assert_eq!(listed["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(listed["tools"].as_array().unwrap().len(), 4);
     for result in [&found, &listed] {
         assert_eq!(result["resultType"], "complete");
         assert!(result["ttlMs"].is_u64() && result["cacheScope"] == "public");
@@ -236,16 +236,22 @@ fn tools_are_described() {
     let mut session = Session::ready();
     let tools = session.ask("tools/list", json!({}))["result"]["tools"].clone();
     let names: Vec<_> = tools.as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["run_flight", "get_run_status", "get_parity_report"]);
+    assert_eq!(names, ["run_flight", "run_kit", "get_run_status", "get_parity_report"]);
     let about = tools[0]["description"].as_str().unwrap();
     for part in ["starts a game on this PC", "20 minutes or more", "get_run_status", "run_id", "once a minute"] {
         assert!(about.contains(part), "{part}");
     }
-    assert_eq!(tools[0]["inputSchema"]["required"], json!(["build"]));
-    assert_eq!(tools[0]["annotations"]["readOnlyHint"], false);
-    assert_eq!(tools[1]["inputSchema"].get("required"), None);
-    assert_eq!(tools[2]["inputSchema"]["required"], json!(["run_id"]));
-    for tool in [&tools[1], &tools[2]] {
+    let about = tools[1]["description"].as_str().unwrap();
+    for part in ["starts a game on this PC", "take hours", "results ZIP", "get_run_status", "run_id"] {
+        assert!(about.contains(part), "{part}");
+    }
+    for tool in [&tools[0], &tools[1]] {
+        assert_eq!(tool["inputSchema"]["required"], json!(["build"]));
+        assert_eq!(tool["annotations"]["readOnlyHint"], false);
+    }
+    assert_eq!(tools[2]["inputSchema"].get("required"), None);
+    assert_eq!(tools[3]["inputSchema"]["required"], json!(["run_id"]));
+    for tool in [&tools[2], &tools[3]] {
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
     }
 }
@@ -288,12 +294,37 @@ fn flight_always_says_that_an_assistant_asks() {
 }
 
 #[test]
+fn a_kit_run_starts_like_a_flight() {
+    let mut session = Session::ready();
+    let (is_error, started) = session.call("run_kit", json!({"build": "a", "console": "series-x"}));
+    assert_eq!((is_error, &started["run_id"], &started["console"]), (false, &json!("run-1"), &json!("series-x")));
+    session.wait_for_alive(1);
+    session.refused("run_kit", json!({"build": "mcp-off"}));
+    assert_eq!(session.refused("run_kit", json!({"build": "a", "hours": 2})), "invalid_input");
+    let (_, answer) = session.call("run_kit", json!({"build": "old-meridian"}));
+    assert!(answer["error"]["hint"].as_str().unwrap().contains("too old"));
+    let mut lines = session.command_lines();
+    lines.sort();
+    assert_eq!(
+        lines,
+        [
+            "kit run --mcp --build a --console series-x --json",
+            "kit run --mcp --build mcp-off --console series-s --json",
+            "kit run --mcp --build old-meridian --console series-s --json",
+        ]
+    );
+    session.close();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(session.alive(), 1, "the run must go on");
+}
+
+#[test]
 fn refusals_of_meridian_are_tool_errors() {
     let mut session = Session::ready();
     let (is_error, answer) = session.call("run_flight", json!({"build": "mcp-off"}));
     assert!(is_error);
     assert_eq!(answer["error"]["code"], "mcp_disabled");
-    assert!(answer["error"]["hint"].as_str().unwrap().contains("Settings > Let AI assistants start flights"));
+    assert!(answer["error"]["hint"].as_str().unwrap().contains("Settings > Let AI assistants start runs"));
     let (is_error, answer) = session.call("run_flight", json!({"build": "busy"}));
     assert_eq!((is_error, &answer["error"]["active"]["run_id"]), (true, &json!("run-0")));
     let (is_error, answer) = session.call("run_flight", json!({"build": "other"}));
@@ -386,7 +417,8 @@ fn bad_arguments_never_reach_meridian() {
 
 #[test]
 fn a_byte_order_mark_before_the_first_message_is_ignored() {
-    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}});
+    let request =
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}});
     let marked = format!("\u{feff}{request}");
     let mut session = Session::new();
     session.write(marked.as_bytes());

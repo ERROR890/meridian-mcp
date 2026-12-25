@@ -43,21 +43,25 @@ fn main() {
         |name: &str| args.iter().position(|arg| arg == name).and_then(|at| args.get(at + 1)).map(String::as_str);
     let flying = dir.join("flying");
     match (args[0].as_str(), value("--build").or(value("--run-id"))) {
-        ("flight", Some("mcp-off")) => {
+        ("flight" | "kit", Some("mcp-off")) => {
             answer(5, r#"{"schema":1,"error":{"code":"mcp_disabled","message":"Not allowed."}}"#)
         }
-        ("flight", Some("busy")) => answer(
+        ("flight" | "kit", Some("busy")) => answer(
             3,
             r#"{"schema":1,"error":{"code":"busy","message":"A run is already active.","active":{"run_id":"run-0"}}}"#,
         ),
-        ("flight", Some("other")) => answer(
+        ("flight" | "kit", Some("other")) => answer(
             4,
             r#"{"schema":1,"error":{"code":"unknown_build","message":"No such build.","available":[{"slug":"fly"}]}}"#,
         ),
-        ("flight", Some("broken")) => answer(0, r"Loaded C:\private\folder {"),
-        ("flight", Some("silent")) => exit(1),
-        ("flight", Some("slow")) => stay(&dir),
-        ("flight", Some(build)) => {
+        ("flight" | "kit", Some("broken")) => answer(0, r"Loaded C:\private\folder {"),
+        ("flight" | "kit", Some("silent")) => exit(1),
+        ("flight" | "kit", Some("slow")) => stay(&dir),
+        // A Meridian from before there were kit runs.
+        ("kit", Some("old-meridian")) => {
+            answer(2, r#"{"schema":1,"error":{"code":"invalid_input","message":"Unknown command."}}"#)
+        }
+        ("flight" | "kit", Some(build)) => {
             fs::write(&flying, "").unwrap();
             let console = value("--console").unwrap();
             println!(

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `meridian-mcp`: an MCP server over stdio that starts and reads Meridian flights.
+//! `meridian-mcp`: an MCP server over stdio that starts and reads Meridian flights and kit runs.
 //! All it does is run `meridian-cli.exe` and pass on its answers. stdout carries only protocol messages.
 
 mod cli;
@@ -27,9 +27,10 @@ const INVALID_PARAMS: i32 = -32602;
 const UNSUPPORTED_VERSION: i32 = -32022;
 
 const INSTRUCTIONS: &str =
-    "Starts and reads benchmark flights of Meridian on this PC. run_flight starts a game and takes \
-20 minutes or more: start it only when the user wants that, then call get_run_status about once a minute at most. \
-Flights only start when the user has turned on Settings > Let AI assistants start flights in Meridian.";
+    "Starts and reads benchmark runs of Meridian on this PC. run_flight flies one Freecam route and takes 20 minutes \
+or more. run_kit does the whole Activity Kit, leaves a results ZIP and can take hours. Both start a game and load the \
+PC fully: start one only when the user wants that kind of run, then call get_run_status about once a minute at most. \
+Runs only start when the user has turned on Settings > Let AI assistants start runs in Meridian.";
 
 /// How long open calls may still answer after the client closed stdin. The first start of a program can take
 /// seconds, because Windows scans it.
@@ -172,7 +173,7 @@ impl Server {
         let Some(tool) = cli::TOOLS.into_iter().find(|tool| *tool == name) else {
             return Err(error(INVALID_PARAMS, "Unknown tool"));
         };
-        // In a thread, because the start of a flight can take minutes and the client may ask other things.
+        // In a thread, because the start of a run can take minutes and the client may ask other things.
         self.calls.lock().unwrap().push(id.clone());
         let (server, id) = (self.clone(), id.clone());
         std::thread::spawn(move || {
