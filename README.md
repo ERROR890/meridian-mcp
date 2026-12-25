@@ -1,6 +1,6 @@
 # meridian-mcp
 
-A small MCP server that lets an AI assistant start and read benchmark runs of Meridian on your PC: Freecam flights and Activity Kit runs. It runs Meridian's own command line program, `meridian-cli.exe`, and passes on its answers.
+A small MCP server that lets an AI assistant start and read benchmark runs of Meridian on your PC: Freecam flights and Activity Kit runs. It runs Meridian's own command line program, `meridian-cli` (`meridian-cli.exe` on Windows), and passes on its answers.
 
 - **Offline:** it opens no network connection, sends no telemetry and reads no Meridian files itself.
 - **Off by default:** Meridian refuses runs from this server until you turn on **Settings > Let AI assistants start runs** in Meridian (0.3.0 calls it **Let AI assistants start flights**). One setting allows both kinds. The server always tells Meridian that an assistant asks (`--mcp`) and has no option to skip that. Reading states and reports needs no setting.
@@ -20,9 +20,9 @@ A run goes on when the assistant or this server closes. To stop it, press **Abor
 
 ## Set up
 
-You need Windows 10 or 11 and a Meridian version whose `meridian-cli.exe` knows `--mcp`. `run_kit` needs a Meridian version after 0.3.0.
+You need Windows 10/11 or Linux, and a Meridian version whose `meridian-cli` knows `--mcp`. `run_kit` needs a Meridian version after 0.3.0.
 
-1. Put `meridian-mcp.exe` in the folder of `meridian-cli.exe`, or give the path with `--cli`. It must be an `.exe` file.
+1. Put `meridian-mcp` in the folder of `meridian-cli` (`meridian-mcp.exe` / `meridian-cli.exe` on Windows), or give the path with `--cli`. On Windows, it must be an `.exe` file.
 2. Add the server to your MCP client. Most clients use this form:
 
 ```json
@@ -43,7 +43,7 @@ The server speaks the MCP versions `2026-07-28` (without a handshake), `2025-11-
 
 ## Build and test
 
-You need stable Rust for `x86_64-pc-windows-msvc`.
+You need stable Rust (Windows `x86_64-pc-windows-msvc` or Linux).
 
 ```powershell
 cargo build --release --locked

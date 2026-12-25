@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The four tools and how they run `meridian-cli.exe`.
+//! The four tools and how they run `meridian-cli`.
 
 use serde_json::{json, Value};
+#[cfg(windows)]
 use std::ffi::c_void;
-use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::io::{self, BufRead, BufReader, Read};
+#[cfg(windows)]
+use std::io::{ErrorKind, Write};
+#[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -19,10 +24,14 @@ pub const TOOLS: [&str; 4] = [RUN_FLIGHT, RUN_KIT, GET_STATUS, GET_REPORT];
 
 const MAX_CHARS: usize = 200;
 const MAX_ANSWER: u64 = 16 * 1024 * 1024;
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+#[cfg(windows)]
 const HANDLE_FLAG_INHERIT: u32 = 1;
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 extern "system" {
     fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
@@ -30,12 +39,18 @@ extern "system" {
 
 /// Keeps the pipes to the client out of the programs this server starts. A run that inherits them
 /// holds them open, and the client then waits for the end of the run instead of the server.
+#[cfg(windows)]
 pub fn keep_own_pipes() {
     for handle in [io::stdin().as_raw_handle(), io::stdout().as_raw_handle(), io::stderr().as_raw_handle()] {
         // SAFETY: these are the standard handles of this process. A missing one only makes the call fail.
         unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
     }
 }
+
+/// On Unix, `Command::spawn` sets `FD_CLOEXEC` and replaces stdio with piped/null handles,
+/// so child processes do not inherit the server's client pipes.
+#[cfg(not(windows))]
+pub fn keep_own_pipes() {}
 
 /// What `tools/list` shows.
 pub fn tools() -> Value {
@@ -223,26 +238,34 @@ assistants start runs (Meridian 0.3.0 calls it Let AI assistants start flights).
     /// Runs `meridian-cli` and returns the first line it prints. A started run goes on after that.
     fn run(&self, line: &[String], starts: bool) -> Value {
         let mut command = Command::new(&self.path);
-        // Its own console without a window: closing the one of the client, or Ctrl+C there, does not reach a run.
         command.args(line).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-        command.creation_flags(CREATE_NO_WINDOW);
-        let mut started = Err(ErrorKind::PermissionDenied.into());
-        if starts {
-            // A client can put this server in a job that ends with it. The run leaves the job if it may.
-            started = command.creation_flags(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB).spawn();
-        }
-        if started.as_ref().is_err_and(|err| err.kind() == ErrorKind::PermissionDenied) {
-            started = command.creation_flags(CREATE_NO_WINDOW).spawn();
-            if starts && started.is_ok() {
-                let _ = writeln!(io::stderr(), "The client does not let the run outlive it: keep the client open.");
+        #[cfg(windows)]
+        let started = {
+            // Its own console without a window: closing the one of the client, or Ctrl+C there, does not reach a run.
+            command.creation_flags(CREATE_NO_WINDOW);
+            let mut started = Err(ErrorKind::PermissionDenied.into());
+            if starts {
+                // A client can put this server in a job that ends with it. The run leaves the job if it may.
+                started = command.creation_flags(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB).spawn();
             }
-        }
+            if started.as_ref().is_err_and(|err| err.kind() == ErrorKind::PermissionDenied) {
+                started = command.creation_flags(CREATE_NO_WINDOW).spawn();
+                if starts && started.is_ok() {
+                    let _ = writeln!(io::stderr(), "The client does not let the run outlive it: keep the client open.");
+                }
+            }
+            started
+        };
+        #[cfg(not(windows))]
+        let started = command.spawn();
         let Ok(mut child) = started else {
-            return failure(
-                "cli_not_found",
-                "meridian-cli.exe was not found or does not start. Put meridian-mcp.exe in the \
-folder of Meridian, or start it with --cli and the path of meridian-cli.exe.",
-            );
+            #[cfg(windows)]
+            const CLI_NOT_FOUND: &str = "meridian-cli.exe was not found or does not start. Put meridian-mcp.exe in the \
+folder of Meridian, or start it with --cli and the path of meridian-cli.exe.";
+            #[cfg(not(windows))]
+            const CLI_NOT_FOUND: &str = "meridian-cli was not found or does not start. Put meridian-mcp in the \
+folder of Meridian, or start it with --cli and the path of meridian-cli.";
+            return failure("cli_not_found", CLI_NOT_FOUND);
         };
         let mut output = BufReader::new(child.stdout.take().expect("stdout is piped"));
         let (sender, receiver) = mpsc::channel();
@@ -255,6 +278,7 @@ folder of Meridian, or start it with --cli and the path of meridian-cli.exe.",
         let first = receiver.recv_timeout(if starts { self.start_limit } else { self.read_limit });
         if !starts {
             let _ = child.kill(); // It has answered or it hangs.
+            let _ = child.wait();
         }
         let (code, message) = match first.as_deref() {
             Ok([]) => ("no_answer", "meridian-cli ended without an answer."),

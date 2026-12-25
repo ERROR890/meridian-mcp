@@ -5,10 +5,37 @@
 //! as it lives, and a process that stays ends when the file `stop` is there, or after two minutes.
 
 use std::fs::{self, File};
+#[cfg(unix)]
+use std::os::unix::io::AsRawFd;
+#[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::time::{Duration, Instant};
+
+fn acquire_lock(path: &Path) -> File {
+    #[cfg(windows)]
+    {
+        File::options()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .share_mode(0)
+            .open(path)
+            .unwrap()
+    }
+    #[cfg(unix)]
+    {
+        const LOCK_EX: i32 = 2;
+        extern "C" {
+            fn flock(fd: i32, operation: i32) -> i32;
+        }
+        let file = File::options().write(true).create(true).truncate(true).open(path).unwrap();
+        // SAFETY: `file` owns a valid file descriptor for the duration of the call.
+        assert_eq!(unsafe { flock(file.as_raw_fd(), LOCK_EX) }, 0);
+        file
+    }
+}
 
 fn stay(dir: &Path) {
     let start = Instant::now();
@@ -28,14 +55,8 @@ fn main() {
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let pid = std::process::id();
-    // Nobody else can open the file while this process lives, however it ends.
-    let _lock = File::options()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .share_mode(0)
-        .open(dir.join(format!("{pid}.lock")))
-        .unwrap();
+    // Nobody else can open or lock the file while this process lives, however it ends.
+    let _lock = acquire_lock(&dir.join(format!("{pid}.lock")));
     fs::write(dir.join(format!("{pid}.args")), args.join("\n")).unwrap();
     eprintln!("a log line on stderr");
 

@@ -186,21 +186,37 @@ impl Server {
     }
 }
 
-/// `--cli <path>`, or `meridian-cli.exe` in the folder of this program.
+/// `--cli <path>`, or `meridian-cli` (`meridian-cli.exe` on Windows) in the folder of this program.
 fn cli_path() -> Option<PathBuf> {
+    const CLI_NAME: &str = if cfg!(windows) { "meridian-cli.exe" } else { "meridian-cli" };
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let path = match args.as_slice() {
-        [] => std::env::current_exe().ok()?.with_file_name("meridian-cli.exe"),
+        [] => std::env::current_exe().ok()?.with_file_name(CLI_NAME),
         [option, path] if option == "--cli" => std::path::absolute(path).ok()?,
         _ => return None,
     };
-    // Windows runs .bat and .cmd files through a shell.
-    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("exe")).then_some(path)
+    #[cfg(windows)]
+    {
+        // Windows runs .bat and .cmd files through a shell.
+        path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("exe")).then_some(path)
+    }
+    #[cfg(not(windows))]
+    {
+        // Refuse obvious script files; accept compiled executables without requiring an extension.
+        const REFUSED_EXTS: &[&str] = &["sh", "bash", "zsh", "bat", "cmd", "ps1", "py"];
+        if path.extension().is_some_and(|ext| REFUSED_EXTS.iter().any(|bad| ext.eq_ignore_ascii_case(bad))) {
+            return None;
+        }
+        Some(path)
+    }
 }
 
 fn main() -> ExitCode {
     let Some(path) = cli_path() else {
+        #[cfg(windows)]
         let _ = writeln!(io::stderr(), "Usage: meridian-mcp [--cli <path of meridian-cli.exe>]");
+        #[cfg(not(windows))]
+        let _ = writeln!(io::stderr(), "Usage: meridian-mcp [--cli <path of meridian-cli>]");
         return ExitCode::from(2);
     };
     cli::keep_own_pipes();

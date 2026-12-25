@@ -2,9 +2,13 @@
 //! Runs the real server over stdin and stdout against an imitation of `meridian-cli` (tests/fake/cli.rs).
 
 use serde_json::{json, Value};
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
+use std::os::unix::io::AsRawFd;
+#[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -21,7 +25,8 @@ fn server_exe() -> &'static Path {
 }
 
 fn fake_exe() -> PathBuf {
-    let path = server_exe().with_file_name("examples").join("fake-meridian-cli.exe");
+    let name = format!("fake-meridian-cli{}", std::env::consts::EXE_SUFFIX);
+    let path = server_exe().with_file_name("examples").join(name);
     assert!(path.is_file(), "run plain `cargo test`: it also builds the example fake-meridian-cli");
     path
 }
@@ -52,9 +57,12 @@ impl Session {
             }
             // As in a release: both programs in one folder.
             None => {
-                fs::copy(server_exe(), dir.join("meridian-mcp.exe")).unwrap();
-                fs::copy(fake_exe(), dir.join("meridian-cli.exe")).unwrap();
-                Command::new(dir.join("meridian-mcp.exe"))
+                let suffix = std::env::consts::EXE_SUFFIX;
+                let server = dir.join(format!("meridian-mcp{suffix}"));
+                let cli = dir.join(format!("meridian-cli{suffix}"));
+                fs::copy(server_exe(), &server).unwrap();
+                fs::copy(fake_exe(), &cli).unwrap();
+                Command::new(server)
             }
         };
         command.env("FAKE_DIR", &dir).envs(variables.iter().cloned());
@@ -146,7 +154,26 @@ impl Session {
 
     /// How many fake programs live. Each keeps its lock file for itself.
     fn alive(&self) -> usize {
-        self.files("lock").iter().filter(|path| File::open(path).is_err()).count()
+        #[cfg(windows)]
+        {
+            self.files("lock").iter().filter(|path| File::open(path).is_err()).count()
+        }
+        #[cfg(unix)]
+        {
+            const LOCK_EX: i32 = 2;
+            const LOCK_NB: i32 = 4;
+            extern "C" {
+                fn flock(fd: i32, operation: i32) -> i32;
+            }
+            self.files("lock")
+                .iter()
+                .filter(|path| {
+                    let Ok(file) = File::open(path) else { return true };
+                    // SAFETY: `file` owns a valid file descriptor for the duration of the call.
+                    unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) != 0 }
+                })
+                .count()
+        }
     }
 
     fn wait_for_alive(&self, count: usize) {
@@ -359,7 +386,7 @@ fn unusable_answers_are_tool_errors() {
     }
     assert_eq!(session.refused("get_run_status", json!({"run_id": "list"})), "bad_answer");
 
-    let missing = session.dir.join("nothing.exe");
+    let missing = session.dir.join(format!("nothing{}", std::env::consts::EXE_SUFFIX));
     let mut session = Session::with_cli(Some(&missing), &[]);
     session.handshake("2025-11-25");
     assert_eq!(session.refused("run_flight", json!({"build": "a"})), "cli_not_found");
@@ -495,6 +522,7 @@ fn last_answers_come_after_stdin_closes() {
     session.close();
 }
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateJobObjectW(attributes: *const c_void, name: *const u16) -> *mut c_void;
@@ -504,6 +532,7 @@ extern "system" {
 }
 
 /// Some clients put the server in a job that ends all programs in it.
+#[cfg(windows)]
 #[test]
 fn flight_leaves_a_job_that_ends_with_the_client() {
     const EXTENDED_LIMITS: i32 = 9;
